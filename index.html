@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ball Collision Simulator</title>
+<style>
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70;
+    --line: #e2dfd8; --accent: #2f5bea; --accent-ink: #fff; --arena: #fbfaf7;
+    color-scheme: light;   /* keep form controls light even when the viewer is in dark mode */
+  }
+  button, input { color: var(--ink); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 -apple-system, "Inter", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  .app { display: grid; grid-template-columns: 1fr 300px; grid-template-rows: auto 1fr auto; grid-template-areas: "head head" "stage side" "foot foot"; height: 100vh; gap: 12px; padding: 12px; }
+  header { grid-area: head; display: flex; align-items: center; gap: 12px; }
+  .stage { grid-area: stage; } aside { grid-area: side; } footer { grid-area: foot; }
+  body:not([data-mode=balls]) .balls-only, body:not([data-mode=blocks]) .blocks-only, body:not([data-mode=pend]) .pend-only { display: none !important; }
+  .chips { display: flex; gap: 4px; }
+  .chips button { font: inherit; font-size: 11px; padding: 3px 8px; border: 1px solid var(--line); background: var(--panel); border-radius: 5px; cursor: pointer; color: var(--ink); }
+  .chips button:hover { border-color: #c9c5bc; }
+  .seg.small button { padding: 3px 12px; }
+  .linkhead { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; font-weight: 600; font-size: 12px; }
+  .row.wide label { grid-column: 1 / -1; display: flex; justify-content: space-between; }
+  .row.wide label b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  #pcv { width: 100%; aspect-ratio: 1; display: block; cursor: default; }
+  .note { font-size: 12px; color: var(--muted); line-height: 1.5; margin: 8px 0 0; }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; font-weight: 600; }
+  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+  .seg button { border: 0; background: transparent; padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit; color: var(--muted); }
+  .seg button.on { background: var(--ink); color: #fff; }
+  .mode { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .mode b { color: var(--ink); }
+  .stage { position: relative; background: var(--arena); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  .hint { position: absolute; left: 12px; bottom: 10px; font-size: 11px; color: var(--muted); pointer-events: none; }
+  aside { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow-y: auto; padding: 14px; }
+  aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 16px 0 8px; font-weight: 600; }
+  aside h2:first-child { margin-top: 0; }
+  .row { display: grid; grid-template-columns: 1fr 64px; align-items: center; gap: 4px 8px; margin-bottom: 8px; }
+  .row label { font-size: 12px; }
+  .row input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+  .row input[type=number] { width: 64px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; text-align: right; }
+  .row.check { grid-template-columns: 1fr auto; }
+  .walls-row { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 12px; }
+  .walls-row label { font-size: 12px; }
+  .walls-sub { font-size: 11px; color: var(--muted); margin: 1px 0 6px; }
+  .quick { display: flex; gap: 4px; }
+  .quick button { font: inherit; font-size: 11px; padding: 2px 8px; border: 1px solid var(--line); background: var(--panel); border-radius: 5px; cursor: pointer; }
+  .quick button:hover { border-color: #c9c5bc; }
+  .wallpick { position: relative; width: 76px; height: 56px; }
+  .wallpick::before { content: ''; position: absolute; inset: 8px; background: var(--arena); border-radius: 2px; }
+  .wallpick .w { position: absolute; border: 0; padding: 0; background: transparent; cursor: pointer; }
+  .wallpick .w::after { content: ''; position: absolute; border-radius: 2px; background: var(--ink); }
+  .wallpick .w.off::after { background: repeating-linear-gradient(90deg, #c9c5bc 0 4px, transparent 4px 7px); }
+  .wallpick .w.left.off::after, .wallpick .w.right.off::after { background: repeating-linear-gradient(180deg, #c9c5bc 0 4px, transparent 4px 7px); }
+  .wallpick .w:hover::after { box-shadow: 0 0 0 2px rgba(47,91,234,.35); }
+  .wallpick .top, .wallpick .bottom { left: 6px; right: 6px; height: 12px; }
+  .wallpick .top { top: 0; } .wallpick .bottom { bottom: 0; }
+  .wallpick .left, .wallpick .right { top: 6px; bottom: 6px; width: 12px; }
+  .wallpick .left { left: 0; } .wallpick .right { right: 0; }
+  .wallpick .top::after, .wallpick .bottom::after { left: 0; right: 0; top: 4px; height: 4px; }
+  .wallpick .left::after, .wallpick .right::after { top: 0; bottom: 0; left: 4px; width: 4px; }
+  .empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
+  .ballhead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .swatch { width: 14px; height: 14px; border-radius: 50%; }
+  .btn { color: var(--ink); border: 1px solid var(--line); background: var(--panel); padding: 7px 12px; border-radius: 8px; cursor: pointer; font: inherit; }
+  .btn:hover { border-color: #c9c5bc; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); min-width: 92px; font-weight: 600; }
+  .btn.danger { color: #b3261e; }
+  footer { display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+  .stats { margin-left: auto; display: flex; gap: 18px; font-variant-numeric: tabular-nums; }
+  .stat span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .stat b { font-size: 14px; font-weight: 600; }
+  .stat small { display: block; font-size: 10px; color: var(--muted); }
+  .time { font-variant-numeric: tabular-nums; color: var(--muted); margin-left: 8px; }
+</style>
+</head>
+<body data-mode="balls">
+<div class="app">
+  <header>
+    <h1>Ball Collision Simulator</h1>
+    <div class="seg" id="modeSwitch">
+      <button data-m="balls" class="on">Balls</button>
+      <button data-m="blocks">Blocks and π</button>
+      <button data-m="pend">Pendulums</button>
+    </div>
+    <div class="mode blocks-only" id="bmodeLabel"></div>
+    <div class="mode pend-only" id="pmodeLabel"></div>
+    <div class="seg balls-only" id="presets">
+      <button data-p="headon">Head-on</button>
+      <button data-p="cradle">Cradle</button>
+      <button data-p="break" class="on">Break shot</button>
+      <button data-p="gas">Gas</button>
+      <button data-p="massive">Heavy vs light</button>
+      <button data-p="empty">Empty</button>
+    </div>
+    <div class="mode balls-only" id="modeLabel"><b>Setup</b> — edit the starting situation</div>
+  </header>
+
+  <div class="stage blocks-only"><canvas id="bcv"></canvas></div>
+
+  <aside class="blocks-only">
+    <h2>Setup</h2>
+    <div class="row wide"><label for="bn">Mass ratio <b id="ratioLbl"></b></label><input type="range" id="bn" min="0" max="7" step="1"></div>
+    <div class="row"><label for="bv">Big block speed (px/s)</label><input type="number" id="bv_n" step="10"><input type="range" id="bv" min="20" max="400" step="10"></div>
+    <div class="row"><label for="bs">Playback speed</label><input type="number" id="bs_n" step="0.25"><input type="range" id="bs" min="0.25" max="4" step="0.25"></div>
+    <div class="row check"><label for="bsound">Clack sound</label><input type="checkbox" id="bsound" checked></div>
+    <h2>Phase space</h2>
+    <canvas id="pcv"></canvas>
+    <p class="note">The point plots x = √m₁·v₁ against y = √m₂·v₂. Energy is conserved, so it stays on a circle. A block hit and the next wall bounce are two reflections, which together turn the point by 2θ, where θ = arctan √(m₁/m₂). Collisions stop once the point enters the shaded wedge, where the blocks separate for good. Going around half the circle takes about π/θ collisions: with a mass ratio of 100ⁿ, θ ≈ 10⁻ⁿ, so the count spells the first n + 1 digits of π.</p>
+  </aside>
+
+  <footer class="blocks-only">
+    <button class="btn primary" id="bplay">▶ Play</button>
+    <button class="btn" id="breset">↺ Reset</button>
+    <span class="time" id="btime">t = 0.00 s</span>
+    <div class="stats">
+      <div class="stat"><span>Collisions</span><b id="bcount">0</b></div>
+      <div class="stat"><span>π digits</span><b id="bexp">314</b></div>
+      <div class="stat"><span>Status</span><b id="bstatus">Ready</b></div>
+    </div>
+  </footer>
+
+  <div class="stage pend-only">
+    <canvas id="pdcv"></canvas>
+    <div class="hint" id="phint">Drag a bob to set where it starts · Space plays</div>
+  </div>
+
+  <aside class="pend-only">
+    <h2>Pendulum</h2>
+    <div class="row check"><label>Links</label>
+      <div class="seg small" id="plinks"><button data-n="1">1</button><button data-n="2" class="on">2</button><button data-n="3">3</button></div></div>
+    <div class="row check"><label>Start from</label>
+      <div class="chips" id="ppresets"><button data-p="gentle">Gentle</button><button data-p="wild">Wild</button><button data-p="upright">Near upright</button></div></div>
+    <div class="row"><label for="pg">Gravity (px/s²)</label><input type="number" id="pg_n" step="10"><input type="range" id="pg" min="0" max="2000" step="10"></div>
+    <div class="row"><label for="pdamp">Damping (1/s)</label><input type="number" id="pdamp_n" step="0.01"><input type="range" id="pdamp" min="0" max="1" step="0.01"></div>
+    <div class="row"><label for="pspeed">Time scale</label><input type="number" id="pspeed_n" step="0.05"><input type="range" id="pspeed" min="0.1" max="3" step="0.05"></div>
+    <div class="row check"><label for="ptrail">Trail</label><input type="checkbox" id="ptrail" checked></div>
+    <div class="row check"><label for="pghost">Ghost copy, started 0.001 rad off</label><input type="checkbox" id="pghost"></div>
+    <div id="plinkPanel"></div>
+  </aside>
+
+  <footer class="pend-only">
+    <button class="btn primary" id="pplay">▶ Play</button>
+    <button class="btn" id="preset">↺ Reset</button>
+    <span class="time" id="ptime">t = 0.00 s</span>
+    <div class="stats">
+      <div class="stat"><span id="pdriftLbl">Energy drift</span><b id="pdrift">0%</b></div>
+      <div class="stat" id="pgapStat"><span>Ghost gap</span><b id="pgap">—</b></div>
+    </div>
+  </footer>
+
+  <div class="stage balls-only" id="stage">
+    <canvas id="cv"></canvas>
+    <div class="hint" id="hint">Click empty space to add a ball (drag to aim it) · drag a ball to move it · select a ball, then drag its arrow tip to set velocity · Space plays · Delete removes</div>
+  </div>
+
+  <aside class="balls-only">
+    <h2>World</h2>
+    <div class="row"><label for="g">Gravity (px/s²)</label><input type="number" id="g_n"><input type="range" id="g" min="0" max="1500" step="10"></div>
+    <div class="row"><label for="e">Ball restitution</label><input type="number" id="e_n" step="0.01"><input type="range" id="e" min="0" max="1" step="0.01"></div>
+    <div class="row"><label for="ew">Wall restitution</label><input type="number" id="ew_n" step="0.01"><input type="range" id="ew" min="0" max="1" step="0.01"></div>
+    <div class="row"><label for="drag">Air drag (1/s)</label><input type="number" id="drag_n" step="0.01"><input type="range" id="drag" min="0" max="2" step="0.01"></div>
+    <div class="row"><label for="speed">Time scale</label><input type="number" id="speed_n" step="0.05"><input type="range" id="speed" min="0.05" max="3" step="0.05"></div>
+    <div class="walls-row">
+      <div>
+        <label>Walls</label>
+        <div class="walls-sub" id="wallsSummary">All closed</div>
+        <div class="quick"><button data-all="1">All</button><button data-all="0">None</button></div>
+      </div>
+      <div class="wallpick" id="wallpick" title="Click a side to open or close it">
+        <button class="w top" data-w="top" aria-label="Top wall"></button>
+        <button class="w right" data-w="right" aria-label="Right wall"></button>
+        <button class="w bottom" data-w="bottom" aria-label="Bottom wall"></button>
+        <button class="w left" data-w="left" aria-label="Left wall"></button>
+      </div>
+    </div>
+    <div class="row check"><label for="trails">Trails</label><input type="checkbox" id="trails"></div>
+    <div class="row check"><label for="vecs">Velocity arrows while running</label><input type="checkbox" id="vecs"></div>
+
+    <h2>Selected ball</h2>
+    <div id="ballPanel"></div>
+  </aside>
+
+  <footer class="balls-only">
+    <button class="btn primary" id="play">▶ Play</button>
+    <button class="btn" id="step" title="Advance one frame">Step</button>
+    <button class="btn" id="reset" title="Back to the starting situation">↺ Reset</button>
+    <button class="btn danger" id="clear">Clear</button>
+    <span class="time" id="time">t = 0.00 s</span>
+    <div class="stats">
+      <div class="stat"><span>Balls</span><b id="sN">0</b></div>
+      <div class="stat"><span>Collisions</span><b id="sC">0</b><small id="sCb">0 ball · 0 wall</small></div>
+      <div class="stat"><span>Escaped</span><b id="sE">0</b></div>
+      <div class="stat"><span>Kinetic energy</span><b id="sKE">0</b></div>
+      <div class="stat"><span>Momentum |p|</span><b id="sP">0</b></div>
+    </div>
+  </footer>
+</div>
+
+<script>
+/* ===================== Physics core ===================== */
+const PALETTE = ['#2f5bea','#e4572e','#17a398','#f3a712','#8e44ad','#d81b60','#3d405b','#6a994e'];
+
+const world = {
+  g: 0, e: 1, ew: 1, drag: 0, speed: 1, trails: false, vecs: false,
+  walls: { top: true, right: true, bottom: true, left: true },
+  W: 800, H: 500,
+};
+let balls = [];          // live state
+let initial = [];        // snapshot of the starting situation
+let running = false, t = 0, collisions = 0, wallHits = 0, escaped = 0, nextId = 1, selected = null;
+
+function makeBall(o) {
+  return Object.assign({ id: nextId++, x: 100, y: 100, vx: 0, vy: 0, r: 20, m: null, color: PALETTE[(nextId) % PALETTE.length], trail: [] }, o,
+    { m: o.m ?? Math.round(Math.PI * (o.r ?? 20) ** 2 / 100) / 10 });  // default mass ∝ area
+}
+const clone = bs => bs.map(b => ({ ...b, trail: [] }));
+
+// One integration substep: semi-implicit Euler, then walls, then pairwise impulse resolution.
+function substep(dt) {
+  const damp = Math.exp(-world.drag * dt);
+  for (const b of balls) {
+    b.vy += world.g * dt;
+    b.vx *= damp; b.vy *= damp;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    wallCollide(b);
+  }
+  // Broad phase: sort-and-sweep on x. Narrow phase: circle overlap.
+  const order = balls.slice().sort((a, b) => (a.x - a.r) - (b.x - b.r));
+  for (let i = 0; i < order.length; i++) {
+    const a = order[i];
+    for (let j = i + 1; j < order.length; j++) {
+      const b = order[j];
+      if (b.x - b.r > a.x + a.r) break;
+      resolve(a, b);
+    }
+  }
+}
+
+function wallCollide(b) {
+  const { W, H, ew, walls } = world;
+  // Count a bounce only above 5 px/s, matching the ball–ball rule, so resting contact isn't counted.
+  const hit = s => { if (s > 5) wallHits++; };
+  if (walls.left   && b.x - b.r < 0) { b.x = b.r;     if (b.vx < 0) { hit(-b.vx); b.vx = -b.vx * ew; } }
+  if (walls.right  && b.x + b.r > W) { b.x = W - b.r; if (b.vx > 0) { hit(b.vx);  b.vx = -b.vx * ew; } }
+  if (walls.top    && b.y - b.r < 0) { b.y = b.r;     if (b.vy < 0) { hit(-b.vy); b.vy = -b.vy * ew; } }
+  if (walls.bottom && b.y + b.r > H) { b.y = H - b.r; if (b.vy > 0) { hit(b.vy);  b.vy = -b.vy * ew; } }
+}
+
+// Balls that have passed fully through an open side leave the simulation.
+function removeEscaped() {
+  const { W, H } = world;
+  const before = balls.length;
+  balls = balls.filter(b => b.x > -b.r && b.x < W + b.r && b.y > -b.r && b.y < H + b.r);
+  escaped += before - balls.length;
+}
+
+// Impulse-based collision with coefficient of restitution e.
+// J = -(1+e) (v_rel · n) / (1/m_a + 1/m_b), applied along the contact normal n.
+function resolve(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const R = a.r + b.r, d2 = dx * dx + dy * dy;
+  if (d2 >= R * R || d2 === 0) return;
+  const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+  const ia = 1 / a.m, ib = 1 / b.m;
+  // Positional correction: separate in proportion to inverse mass (heavier ball moves less).
+  const pen = R - d, share = pen / (ia + ib);
+  a.x -= nx * share * ia; a.y -= ny * share * ia;
+  b.x += nx * share * ib; b.y += ny * share * ib;
+  const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+  if (vn > 0) return;                     // already separating
+  const J = -(1 + world.e) * vn / (ia + ib);
+  a.vx -= J * ia * nx; a.vy -= J * ia * ny;
+  b.vx += J * ib * nx; b.vy += J * ib * ny;
+  if (-vn > 5) collisions++;              // ignore resting contact jitter
+}
+
+function advance(frameDt) {
+  const dt = Math.min(frameDt, 1 / 30) * world.speed;
+  // Substep so the fastest ball moves at most ~1/4 of the smallest radius per substep (limits tunnelling).
+  let vmax = 0, rmin = Infinity;
+  for (const b of balls) { vmax = Math.max(vmax, Math.hypot(b.vx, b.vy)); rmin = Math.min(rmin, b.r); }
+  const n = Math.min(64, Math.max(4, Math.ceil(vmax * dt / (rmin * 0.25 || 1))));
+  for (let i = 0; i < n; i++) substep(dt / n);
+  removeEscaped();
+  t += dt;
+  if (world.trails) for (const b of balls) { b.trail.push(b.x, b.y); if (b.trail.length > 240) b.trail.splice(0, 2); }
+}
+
+function energy() { return balls.reduce((s, b) => s + 0.5 * b.m * (b.vx ** 2 + b.vy ** 2), 0); }
+function momentum() {
+  let px = 0, py = 0; for (const b of balls) { px += b.m * b.vx; py += b.m * b.vy; }
+  return Math.hypot(px, py);
+}
+
+/* ===================== Presets (starting situations) ===================== */
+const PRESETS = {
+  headon: () => {
+    world.g = 0; world.e = 1; world.drag = 0;
+    return [ makeBall({ x: W() * .25, y: H() / 2, vx: 220, r: 28, color: PALETTE[0] }),
+             makeBall({ x: W() * .75, y: H() / 2, vx: -220, r: 28, color: PALETTE[1] }) ];
+  },
+  cradle: () => {
+    world.g = 0; world.e = 1; world.drag = 0;
+    const r = 22, cx = W() * .55, y = H() / 2, out = [];
+    for (let i = 0; i < 5; i++) out.push(makeBall({ x: cx + i * 2 * r, y, r, color: PALETTE[6] }));
+    out.push(makeBall({ x: W() * .12, y, r, vx: 300, color: PALETTE[1] }));
+    return out;
+  },
+  break: () => {
+    world.g = 0; world.e = 0.95; world.drag = 0.15;
+    const r = 16, out = [], ox = W() * .62, oy = H() / 2;
+    let k = 0;
+    for (let row = 0; row < 5; row++)
+      for (let i = 0; i <= row; i++)
+        out.push(makeBall({ x: ox + row * r * 1.75, y: oy + (i - row / 2) * r * 2.02, r, color: PALETTE[k++ % PALETTE.length] }));
+    out.push(makeBall({ x: W() * .18, y: oy, r, vx: 700, color: '#1d1d1f' }));
+    return out;
+  },
+  gas: () => {
+    world.g = 0; world.e = 1; world.drag = 0;
+    const out = [];
+    for (let i = 0; i < 60; i++) {
+      const r = 6 + Math.random() * 10, a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 160;
+      const b = makeBall({ x: r + Math.random() * (W() - 2 * r), y: r + Math.random() * (H() - 2 * r), r, vx: Math.cos(a) * s, vy: Math.sin(a) * s });
+      if (!out.some(o => Math.hypot(o.x - b.x, o.y - b.y) < o.r + b.r)) out.push(b);
+    }
+    return out;
+  },
+  // 100:1 mass ratio with a single wall behind the light ball: Galperin's π setup, so the
+  // total of ball hits plus wall bounces comes to 31.
+  massive: () => {
+    world.g = 0; world.e = 1; world.ew = 1; world.drag = 0;
+    world.walls = { top: false, right: true, bottom: false, left: false };
+    return [ makeBall({ x: W() * .3, y: H() / 2, r: 50, m: 100, vx: 120, color: PALETTE[6] }),
+             makeBall({ x: W() * .7, y: H() / 2, r: 12, m: 1, color: PALETTE[3] }) ];
+  },
+  empty: () => [],
+};
+const W = () => world.W, H = () => world.H;
+
+function loadPreset(name) {
+  nextId = 1; selected = null;
+  world.walls = { top: true, right: true, bottom: true, left: true };   // presets may override
+  initial = PRESETS[name]();
+  toSetup();
+  syncWorldInputs();
+}
+
+/* ===================== Rendering ===================== */
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+function resize() {
+  const r = cv.parentElement.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  world.W = r.width; world.H = r.height;
+}
+const VSCALE = 0.25; // arrow length in px per (px/s)
+
+function draw() {
+  ctx.clearRect(0, 0, world.W, world.H);
+  // light grid
+  ctx.strokeStyle = 'rgba(0,0,0,0.04)'; ctx.lineWidth = 1;
+  for (let x = 40; x < world.W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, world.H); ctx.stroke(); }
+  for (let y = 40; y < world.H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(world.W, y); ctx.stroke(); }
+  // walls: solid when closed, faint dashes when open
+  const w = world.W, h = world.H;
+  const edges = { top: [0, 1.5, w, 1.5], bottom: [0, h - 1.5, w, h - 1.5], left: [1.5, 0, 1.5, h], right: [w - 1.5, 0, w - 1.5, h] };
+  for (const [k, [x1, y1, x2, y2]] of Object.entries(edges)) {
+    const on = world.walls[k];
+    ctx.save(); ctx.lineWidth = 3; ctx.strokeStyle = on ? '#3d3d42' : 'rgba(0,0,0,0.15)'; ctx.setLineDash(on ? [] : [6, 6]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore();
+  }
+
+  const list = running || t > 0 ? balls : initial;
+  if (world.trails) for (const b of list) {
+    if (b.trail.length < 4) continue;
+    ctx.strokeStyle = b.color + '55'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(b.trail[0], b.trail[1]);
+    for (let i = 2; i < b.trail.length; i += 2) ctx.lineTo(b.trail[i], b.trail[i + 1]);
+    ctx.stroke();
+  }
+  for (const b of list) {
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fillStyle = b.color; ctx.fill();
+    if (selected === b.id) { ctx.lineWidth = 3; ctx.strokeStyle = '#1d1d1f'; ctx.stroke(); }
+    if (b.r >= 14) {
+      ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(fmt(b.m), b.x, b.y);
+    }
+  }
+  const showVec = isSetup() || world.vecs;
+  if (showVec) for (const b of list) {
+    const still = b.vx === 0 && b.vy === 0;
+    if (still && !(isSetup() && selected === b.id)) continue;
+    arrow(b.x, b.y, b.x + b.vx * VSCALE, b.y + b.vy * VSCALE, isSetup());
+  }
+}
+function arrow(x1, y1, x2, y2, handle) {
+  ctx.strokeStyle = '#1d1d1f'; ctx.fillStyle = '#1d1d1f'; ctx.lineWidth = 1.5;
+  const L = Math.hypot(x2 - x1, y2 - y1);
+  if (L > 2) {
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.beginPath(); ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - 8 * Math.cos(a - .4), y2 - 8 * Math.sin(a - .4));
+    ctx.lineTo(x2 - 8 * Math.cos(a + .4), y2 - 8 * Math.sin(a + .4)); ctx.fill();
+  }
+  if (handle) { ctx.beginPath(); ctx.arc(x2, y2, 5, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke(); }
+}
+const fmt = v => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2).replace(/\.?0+$/, '') || '0';
+
+/* ===================== Modes & loop ===================== */
+const isSetup = () => !running && t === 0;
+function toSetup() {
+  running = false; t = 0; collisions = 0; wallHits = 0; escaped = 0;
+  balls = clone(initial);
+  updateUI();
+}
+function play() {
+  if (isSetup()) { balls = clone(initial); }
+  running = !running; updateUI();
+}
+let last = performance.now();
+function loop(now) {
+  const dt = (now - last) / 1000; last = now;
+  if (MODE === 'blocks') blk.frame(dt);
+  else if (MODE === 'pend') pend.frame(dt);
+  else { if (running) advance(dt); draw(); updateStats(); }
+  requestAnimationFrame(loop);
+}
+
+/* ===================== Setup-mode interaction ===================== */
+let drag = null;
+function pick(x, y) {
+  for (let i = initial.length - 1; i >= 0; i--) {
+    const b = initial[i];
+    if (b.vx === 0 && b.vy === 0 && selected !== b.id) continue;
+    const hx = b.x + b.vx * VSCALE, hy = b.y + b.vy * VSCALE;
+    if (Math.hypot(x - hx, y - hy) < 9) return { b, kind: 'vel' };
+  }
+  for (let i = initial.length - 1; i >= 0; i--) {
+    const b = initial[i];
+    if (Math.hypot(x - b.x, y - b.y) < b.r) return { b, kind: 'move', ox: x - b.x, oy: y - b.y };
+  }
+  return null;
+}
+function pos(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+cv.addEventListener('pointerdown', e => {
+  if (!isSetup()) { // clicking during/after a run returns to setup first
+    if (!running) toSetup(); else return;
+  }
+  const [x, y] = pos(e), hit = pick(x, y);
+  if (hit) { drag = hit; selected = hit.b.id; }
+  else {
+    const b = makeBall({ x, y, r: 20, color: PALETTE[initial.length % PALETTE.length] });
+    initial.push(b); selected = b.id; drag = { b, kind: 'vel' };
+  }
+  cv.setPointerCapture(e.pointerId);
+  balls = clone(initial); renderBallPanel();
+});
+cv.addEventListener('pointermove', e => {
+  const [x, y] = pos(e);
+  if (!drag) { const h = isSetup() && pick(x, y); cv.style.cursor = h ? (h.kind === 'vel' ? 'grab' : 'move') : 'crosshair'; return; }
+  const b = drag.b;
+  if (drag.kind === 'move') { b.x = x - drag.ox; b.y = y - drag.oy; }
+  else { b.vx = Math.round((x - b.x) / VSCALE); b.vy = Math.round((y - b.y) / VSCALE); }
+  balls = clone(initial); renderBallPanel(true);
+});
+cv.addEventListener('pointerup', () => { drag = null; });
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (MODE === 'blocks') { if (e.key === ' ') { e.preventDefault(); blk.toggle(); } return; }
+  if (MODE === 'pend') { if (e.key === ' ') { e.preventDefault(); pend.toggle(); } return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && isSetup() && selected) {
+    initial = initial.filter(b => b.id !== selected); selected = null; toSetup(); renderBallPanel();
+  }
+  if (e.key === ' ') { e.preventDefault(); play(); }
+});
+
+/* ===================== Panels ===================== */
+const WORLD_KEYS = ['g', 'e', 'ew', 'drag', 'speed'];
+for (const k of WORLD_KEYS) {
+  const r = document.getElementById(k), n = document.getElementById(k + '_n');
+  r.addEventListener('input', () => { world[k] = +r.value; n.value = r.value; });
+  n.addEventListener('change', () => { world[k] = +n.value; r.value = n.value; });
+}
+for (const k of ['trails', 'vecs']) {
+  const c = document.getElementById(k);
+  c.addEventListener('change', () => { world[k] = c.checked; if (k === 'trails') balls.forEach(b => b.trail = []); });
+}
+// Wall picker: each side toggles independently; All / None set every side.
+const SIDES = ['top', 'right', 'bottom', 'left'];
+document.querySelectorAll('#wallpick .w').forEach(btn => btn.onclick = () => {
+  world.walls[btn.dataset.w] = !world.walls[btn.dataset.w]; syncWalls();
+});
+document.querySelectorAll('.quick button').forEach(btn => btn.onclick = () => {
+  for (const s of SIDES) world.walls[s] = btn.dataset.all === '1'; syncWalls();
+});
+function syncWalls() {
+  document.querySelectorAll('#wallpick .w').forEach(btn => btn.classList.toggle('off', !world.walls[btn.dataset.w]));
+  const open = SIDES.filter(s => !world.walls[s]);
+  $('wallsSummary').textContent = open.length === 0 ? 'All closed' : open.length === 4 ? 'All open'
+    : 'Open: ' + open.join(', ');
+}
+function syncWorldInputs() {
+  for (const k of WORLD_KEYS) { document.getElementById(k).value = world[k]; document.getElementById(k + '_n').value = world[k]; }
+  for (const k of ['trails', 'vecs']) document.getElementById(k).checked = world[k];
+  syncWalls();
+}
+
+const FIELDS = [['m', 'Mass', 0.1, 0.1, 200], ['r', 'Radius (px)', 1, 4, 80], ['vx', 'Velocity x (px/s)', 1, -1500, 1500], ['vy', 'Velocity y (px/s)', 1, -1500, 1500]];
+function renderBallPanel(valuesOnly) {
+  const el = document.getElementById('ballPanel');
+  const b = initial.find(b => b.id === selected);
+  if (!b) { el.innerHTML = '<div class="empty">Click a ball in setup mode to edit its mass, size, and starting velocity.</div>'; return; }
+  if (valuesOnly && el.dataset.id == b.id) {
+    for (const [k] of FIELDS) { el.querySelector(`[data-k=${k}][type=number]`).value = +b[k].toFixed(2); el.querySelector(`[data-k=${k}][type=range]`).value = b[k]; }
+    return;
+  }
+  el.dataset.id = b.id;
+  el.innerHTML = `<div class="ballhead"><span class="swatch" style="background:${b.color}"></span><b>Ball ${b.id}</b>
+    <input type="color" value="${b.color}" data-k="color" style="margin-left:auto;width:28px;height:22px;border:0;background:none"></div>` +
+    FIELDS.map(([k, label, step, min, max]) => `<div class="row"><label>${label}</label>
+      <input type="number" data-k="${k}" step="${step}" value="${+b[k].toFixed(2)}">
+      <input type="range" data-k="${k}" step="${step}" min="${min}" max="${max}" value="${b[k]}"></div>`).join('') +
+    `<button class="btn danger" id="del" style="width:100%">Delete ball</button>`;
+  el.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => {
+    if (!isSetup()) toSetup();
+    const k = inp.dataset.k;
+    b[k] = k === 'color' ? inp.value : +inp.value;
+    if (k === 'm') b.m = Math.max(0.1, b.m);
+    if (k === 'r') b.r = Math.max(2, b.r);
+    balls = clone(initial); renderBallPanel(true);
+  }));
+  el.querySelector('#del').onclick = () => { initial = initial.filter(x => x.id !== b.id); selected = null; toSetup(); renderBallPanel(); };
+}
+
+const $ = id => document.getElementById(id);
+function updateUI() {
+  $('play').textContent = running ? '❚❚ Pause' : (isSetup() ? '▶ Play' : '▶ Resume');
+  $('modeLabel').innerHTML = isSetup() ? '<b>Setup</b> — edit the starting situation'
+    : running ? '<b>Running</b>' : '<b>Paused</b> — Reset to edit the start';
+  $('hint').style.display = isSetup() ? '' : 'none';
+}
+function updateStats() {
+  const list = isSetup() ? initial : balls;
+  const saved = balls; balls = list;
+  $('sN').textContent = list.length; $('sC').textContent = collisions + wallHits;
+  $('sCb').textContent = `${collisions} ball · ${wallHits} wall`; $('sE').textContent = escaped;
+  $('sKE').textContent = Math.round(energy() / 1000).toLocaleString() + 'k';
+  $('sP').textContent = Math.round(momentum()).toLocaleString();
+  balls = saved;
+  $('time').textContent = `t = ${t.toFixed(2)} s`;
+}
+
+$('play').onclick = play;
+$('step').onclick = () => { if (isSetup()) balls = clone(initial); running = false; advance(1 / 60); updateUI(); };
+$('reset').onclick = () => { toSetup(); };
+$('clear').onclick = () => { initial = []; selected = null; toSetup(); renderBallPanel(); };
+document.querySelectorAll('#presets button').forEach(btn => btn.onclick = () => {
+  document.querySelectorAll('#presets button').forEach(b => b.classList.toggle('on', b === btn));
+  loadPreset(btn.dataset.p); renderBallPanel();
+});
+
+/* ===================== Blocks and π ===================== */
+// Galperin's billiard: two blocks on a frictionless line, a wall on the left, perfectly elastic.
+// Event-driven: between collisions both blocks move at constant speed, so we jump straight to the
+// next collision instead of time-stepping. That keeps the count exact up to float precision.
+const blk = (() => {
+  const cv = $('bcv'), ctx = cv.getContext('2d'), pcv = $('pcv'), pctx = pcv.getContext('2d');
+  const PI_DIGITS = '314159265358979';
+  const SUP = n => String(n).replace(/\d/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]);
+  const S = { n: 2, v0: 150, speed: 1, sound: true };
+  const WALL = 70, W1 = 34;
+  const W2 = () => 46 + 12 * S.n;
+  let st = null, playing = false, W = 800, H = 500;
+
+  const expected = () => PI_DIGITS.slice(0, S.n + 1);
+  const massLabel = m => m < 1e7 ? m.toLocaleString() + ' kg' : '10' + SUP(Math.round(Math.log10(m))) + ' kg';
+
+  function reset() {
+    const span = W - WALL;
+    st = { m1: 1, m2: Math.pow(100, S.n), x1: span * 0.3, x2: span * 0.58, v1: 0, v2: -S.v0,
+           t: 0, count: 0, last: null, done: false, doneT: 0, pts: [], every: 1 };
+    st.R = Math.sqrt(st.m2) * S.v0;                       // phase-space circle radius
+    st.every = Math.max(1, Math.floor(Math.PI * Math.pow(10, S.n) / 12000));
+    record(); playing = false; ui();
+  }
+  function record() {
+    if (st.count % st.every === 0) st.pts.push(Math.sqrt(st.m1) * st.v1 / st.R, Math.sqrt(st.m2) * st.v2 / st.R);
+  }
+  // Collisions strictly alternate (block, wall, block, …), which also guards against rounding
+  // producing a spurious double hit.
+  function nextEvent() {
+    if (st.last !== 'block' && st.v2 < st.v1) return [Math.max(st.x2 - st.x1 - W1, 0) / (st.v1 - st.v2), 'block'];
+    if (st.last !== 'wall' && st.v1 < 0) return [Math.max(st.x1, 0) / -st.v1, 'wall'];
+    return null;
+  }
+  function move(dt) { st.x1 += st.v1 * dt; st.x2 += st.v2 * dt; st.t += dt; }
+  function collide(kind) {
+    if (kind === 'block') {
+      const { m1, m2, v1, v2 } = st;
+      st.v1 = ((m1 - m2) * v1 + 2 * m2 * v2) / (m1 + m2);
+      st.v2 = ((m2 - m1) * v2 + 2 * m1 * v1) / (m1 + m2);
+      st.x2 = Math.max(st.x2, st.x1 + W1);
+    } else { st.v1 = -st.v1; st.x1 = Math.max(st.x1, 0); }
+    st.last = kind; st.count++; record();
+  }
+  // Advance by up to `budget` seconds. During dense bursts, cap the events handled per frame;
+  // simulated time then holds still, which plays the burst in slow motion.
+  function advanceBy(budget, cap = 60000) {
+    let events = 0;
+    while (true) {
+      const ev = st.done ? null : nextEvent();
+      if (!ev) { if (!st.done) { st.done = true; st.doneT = st.t; } move(budget); break; }
+      const [dt, kind] = ev;
+      if (dt > budget) { move(budget); break; }
+      move(dt); budget -= dt; collide(kind);
+      if (++events >= cap) break;
+    }
+    return events;
+  }
+
+  // --- sound: a short filtered noise burst, rate-limited ---
+  let actx = null, buf = null, lastClack = 0;
+  function initAudio() {
+    try {
+      if (!actx) {
+        actx = new (window.AudioContext || window.webkitAudioContext)();
+        const len = Math.floor(actx.sampleRate * 0.03);
+        buf = actx.createBuffer(1, len, actx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 8);
+      }
+      actx.resume();
+    } catch (e) { actx = null; }
+  }
+  function clack() {
+    if (!S.sound || !actx) return;
+    const now = performance.now(); if (now - lastClack < 30) return; lastClack = now;
+    try {
+      const s = actx.createBufferSource(); s.buffer = buf;
+      const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2200; f.Q.value = 1.5;
+      const g = actx.createGain(); g.gain.value = 0.6;
+      s.connect(f).connect(g).connect(actx.destination); s.start();
+    } catch (e) {}
+  }
+
+  function frame(realDt) {
+    if (playing) {
+      const n = advanceBy(Math.min(realDt, 1 / 20) * S.speed);
+      if (n) clack();
+      // stop once both blocks have left the screen, or a few seconds after the last collision
+      if (st.done && (st.x1 > W || st.t - st.doneT > 8)) playing = false;
+      ui();
+    }
+    draw(); drawPhase();
+  }
+
+  // --- drawing ---
+  function sizeCanvas(c, g) {
+    const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    c.width = r.width * dpr; c.height = r.height * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return r;
+  }
+  function resizeAll() {
+    if (MODE !== 'blocks') return;
+    const r = sizeCanvas(cv, ctx); W = r.width; H = r.height; sizeCanvas(pcv, pctx);
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const floor = Math.round(H * 0.68);
+    // floor and wall
+    ctx.fillStyle = '#ece9e2'; ctx.fillRect(0, floor, W, H - floor);
+    ctx.strokeStyle = '#3d3d42'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, floor); ctx.lineTo(W, floor); ctx.stroke();
+    ctx.fillStyle = '#ece9e2'; ctx.fillRect(0, 0, WALL, floor);
+    ctx.beginPath(); ctx.moveTo(WALL, 0); ctx.lineTo(WALL, floor); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,.12)'; ctx.lineWidth = 1;
+    for (let y = -WALL; y < floor; y += 14) { ctx.beginPath(); ctx.moveTo(0, y + WALL); ctx.lineTo(WALL, y); ctx.stroke(); }
+    // blocks
+    const block = (x, w, fill, label) => {
+      const sx = WALL + x;
+      ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(sx, floor - w, w, w, 3); ctx.fill();
+      ctx.fillStyle = '#1d1d1f'; ctx.font = '600 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText(label, sx + w / 2, floor - w - 8);
+      // velocity readout under the floor line
+      return sx;
+    };
+    block(st.x1, W1, '#2f5bea', massLabel(st.m1));
+    block(st.x2, W2(), '#3d405b', massLabel(st.m2));
+    // counter
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#1d1d1f';
+    ctx.font = '700 64px system-ui'; ctx.fillText(st.count.toLocaleString(), W / 2, H * 0.24);
+    ctx.font = '500 13px system-ui'; ctx.fillStyle = '#6b6b70';
+    ctx.fillText('collisions', W / 2, H * 0.24 + 28);
+    // π with the target digits highlighted
+    const digits = PI_DIGITS, k = S.n + 1, hit = st.done && String(st.count) === expected();
+    const parts = [['π = ', '#6b6b70', 400], ['3', hit ? '#17a398' : '#1d1d1f', 700], ['.', '#6b6b70', 400],
+      [digits.slice(1, k), hit ? '#17a398' : '#1d1d1f', 700], [digits.slice(k) + '…', '#b9b5ad', 400]];
+    ctx.font = '400 18px ui-monospace, Menlo, monospace';
+    let total = 0; for (const [s, , w] of parts) { ctx.font = `${w} 18px ui-monospace, Menlo, monospace`; total += ctx.measureText(s).width; }
+    let x = W / 2 - total / 2; ctx.textAlign = 'left';
+    for (const [s, c, w] of parts) { ctx.font = `${w} 18px ui-monospace, Menlo, monospace`; ctx.fillStyle = c; ctx.fillText(s, x, H * 0.24 + 62); x += ctx.measureText(s).width; }
+    // velocities
+    ctx.font = '12px system-ui'; ctx.fillStyle = '#6b6b70'; ctx.textAlign = 'left';
+    ctx.fillText(`small block v = ${st.v1.toFixed(2)} px/s     big block v = ${st.v2.toFixed(2)} px/s`, WALL + 12, floor + 26);
+  }
+  function drawPhase() {
+    const s = pcv.clientWidth; if (!s) return;
+    const c = s / 2, R = s / 2 - 16;
+    pctx.clearRect(0, 0, s, s);
+    // end zone: v1 ≥ 0 and v1 ≤ v2, i.e. x ≥ 0 and y ≥ x·√(m2/m1)
+    const a = Math.atan(Math.sqrt(st.m2 / st.m1));
+    pctx.fillStyle = 'rgba(23,163,152,.14)';
+    pctx.beginPath(); pctx.moveTo(c, c); pctx.arc(c, c, R, -Math.PI / 2, -a); pctx.closePath(); pctx.fill();
+    // axes and circle
+    pctx.strokeStyle = '#e2dfd8'; pctx.lineWidth = 1;
+    pctx.beginPath(); pctx.moveTo(4, c); pctx.lineTo(s - 4, c); pctx.moveTo(c, 4); pctx.lineTo(c, s - 4); pctx.stroke();
+    pctx.strokeStyle = '#c9c5bc'; pctx.beginPath(); pctx.arc(c, c, R, 0, Math.PI * 2); pctx.stroke();
+    pctx.fillStyle = '#6b6b70'; pctx.font = '10px system-ui'; pctx.textAlign = 'right'; pctx.fillText('√m₁·v₁', s - 4, c - 5);
+    pctx.textAlign = 'left'; pctx.fillText('√m₂·v₂', c + 5, 11);
+    // trace
+    const p = st.pts, n = p.length / 2;
+    if (st.every === 1) {
+      pctx.strokeStyle = 'rgba(47,91,234,.7)'; pctx.lineWidth = 1; pctx.beginPath();
+      for (let i = 0; i < n; i++) { const X = c + p[2 * i] * R, Y = c - p[2 * i + 1] * R; i ? pctx.lineTo(X, Y) : pctx.moveTo(X, Y); }
+      pctx.stroke();
+    } else {
+      pctx.fillStyle = 'rgba(47,91,234,.55)';
+      for (let i = 0; i < n; i++) pctx.fillRect(c + p[2 * i] * R - 0.75, c - p[2 * i + 1] * R - 0.75, 1.5, 1.5);
+    }
+    // current state
+    const X = c + Math.sqrt(st.m1) * st.v1 / st.R * R, Y = c - Math.sqrt(st.m2) * st.v2 / st.R * R;
+    pctx.fillStyle = '#e4572e'; pctx.beginPath(); pctx.arc(X, Y, 4, 0, Math.PI * 2); pctx.fill();
+  }
+  function ui() {
+    $('bcount').textContent = st.count.toLocaleString();
+    $('bexp').textContent = Number(expected()).toLocaleString();
+    $('btime').textContent = `t = ${st.t.toFixed(2)} s`;
+    const ok = String(st.count) === expected();
+    $('bstatus').textContent = st.done ? (ok ? 'Done ✓' : 'Done') : playing ? 'Running' : st.count ? 'Paused' : 'Ready';
+    $('bplay').textContent = playing ? '❚❚ Pause' : '▶ Play';
+    $('ratioLbl').textContent = `100${SUP(S.n)} = ${S.n < 4 ? Math.pow(100, S.n).toLocaleString() : '10' + SUP(2 * S.n)}`;
+    $('bmodeLabel').innerHTML = `Big block is <b>${S.n < 4 ? Math.pow(100, S.n).toLocaleString() : '10' + SUP(2 * S.n)}×</b> the small one — expect <b>${Number(expected()).toLocaleString()}</b> collisions`;
+  }
+  function toggle() {
+    initAudio();
+    if (st.done && !playing) reset();
+    playing = !playing; ui();
+  }
+
+  // controls
+  const bind = (id, key, after) => {
+    const r = $(id), n = $(id + '_n');
+    r.value = S[key]; if (n) n.value = S[key];
+    r.addEventListener('input', () => { S[key] = +r.value; if (n) n.value = r.value; after && after(); });
+    n && n.addEventListener('change', () => { S[key] = +n.value; r.value = n.value; after && after(); });
+  };
+  bind('bn', 'n', reset); bind('bv', 'v0', reset); bind('bs', 'speed');
+  $('bsound').addEventListener('change', e => { S.sound = e.target.checked; });
+  $('bplay').onclick = toggle;
+  $('breset').onclick = reset;
+
+  return { frame, toggle, reset, resizeAll, show() { resizeAll(); if (!st) reset(); else ui(); },
+           get state() { return st; }, S, advanceBy, expected };
+})();
+
+/* ===================== Pendulums ===================== */
+// An N-link pendulum (N ≤ 3) of light rods and point masses. Angles are measured from straight down.
+// Lagrange's equations give, for each link i:
+//   Σ_j μ_ij L_i L_j [cos(θi−θj) θ̈j + sin(θi−θj) θ̇j²] + μ_i g L_i sin θi = 0,
+// where μ_i is the total mass at or below link i and μ_ij = μ_max(i,j).
+// We solve that small linear system for the θ̈ and integrate with RK4 at a fixed 1/1200 s step.
+const pend = (() => {
+  const cv = $('pdcv'), ctx = cv.getContext('2d');
+  const COLORS = ['#2f5bea', '#e4572e', '#17a398'];
+  const S = { n: 2, g: 980, damp: 0, speed: 1, trail: true, ghost: false,
+    links: [{ L: 150, m: 1, a: 120 }, { L: 150, m: 1, a: 150 }, { L: 120, m: 1, a: 170 }] };
+  const PRESETS = { gentle: [25, 15, 10], wild: [120, 150, 170], upright: [179, 179.5, 180] };
+  const H_STEP = 1 / 1200, GHOST_OFFSET = 1e-3, TRAIL_MAX = 1800;
+  let sim, ghost, playing = false, W = 800, H = 600, trail = [], gtrail = [], drag = null;
+
+  const make = (off = 0) => {
+    const th = S.links.slice(0, S.n).map(l => l.a * Math.PI / 180);
+    th[S.n - 1] += off;
+    return { th, w: new Array(S.n).fill(0), t: 0 };
+  };
+  const isSetup = () => !playing && sim.t === 0;
+
+  function accel(th, w) {
+    const n = th.length, L = S.links.map(l => l.L), m = S.links.map(l => l.m);
+    const mu = i => { let s = 0; for (let k = i; k < n; k++) s += m[k]; return s; };
+    const A = [], b = [];
+    for (let i = 0; i < n; i++) {
+      A.push([]);
+      let f = -mu(i) * S.g * L[i] * Math.sin(th[i]) - S.damp * mu(i) * L[i] * L[i] * w[i];
+      for (let j = 0; j < n; j++) {
+        const M = mu(Math.max(i, j)) * L[i] * L[j];
+        A[i].push(M * Math.cos(th[i] - th[j]));
+        f -= M * Math.sin(th[i] - th[j]) * w[j] * w[j];
+      }
+      b.push(f);
+    }
+    return solve(A, b);
+  }
+  function solve(A, b) {           // Gaussian elimination with partial pivoting
+    const n = b.length;
+    for (let c = 0; c < n; c++) {
+      let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+      for (let r = c + 1; r < n; r++) { const f = A[r][c] / A[c][c]; for (let k = c; k < n; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+    }
+    const x = new Array(n);
+    for (let r = n - 1; r >= 0; r--) { let s = b[r]; for (let k = r + 1; k < n; k++) s -= A[r][k] * x[k]; x[r] = s / A[r][r]; }
+    return x;
+  }
+  function rk4(s, h) {
+    const add = (a, d, k) => a.map((v, i) => v + d[i] * k);
+    const k1t = s.w, k1w = accel(s.th, s.w);
+    const t2 = add(s.th, k1t, h / 2), w2 = add(s.w, k1w, h / 2), k2w = accel(t2, w2);
+    const t3 = add(s.th, w2, h / 2), w3 = add(s.w, k2w, h / 2), k3w = accel(t3, w3);
+    const t4 = add(s.th, w3, h), w4 = add(s.w, k3w, h), k4w = accel(t4, w4);
+    s.th = s.th.map((v, i) => v + h / 6 * (k1t[i] + 2 * w2[i] + 2 * w3[i] + w4[i]));
+    s.w = s.w.map((v, i) => v + h / 6 * (k1w[i] + 2 * k2w[i] + 2 * k3w[i] + k4w[i]));
+    s.t += h;
+  }
+  function positions(s) {            // bob positions relative to the pivot, y pointing down
+    let x = 0, y = 0; const out = [];
+    for (let i = 0; i < s.th.length; i++) { x += S.links[i].L * Math.sin(s.th[i]); y += S.links[i].L * Math.cos(s.th[i]); out.push([x, y]); }
+    return out;
+  }
+  function energy(s) {
+    let y = 0, vx = 0, vy = 0, E = 0;
+    for (let i = 0; i < s.th.length; i++) {
+      const { L, m } = S.links[i];
+      y += L * Math.cos(s.th[i]); vx += L * Math.cos(s.th[i]) * s.w[i]; vy -= L * Math.sin(s.th[i]) * s.w[i];
+      E += 0.5 * m * (vx * vx + vy * vy) - m * S.g * y;
+    }
+    return E;
+  }
+  // Energy scale for reporting drift: total weight × reach, so drift doesn't blow up when E0 ≈ 0.
+  function energyScale() {
+    let reach = 0, s = 0;
+    for (let i = 0; i < S.n; i++) { reach += S.links[i].L; s += S.links[i].m * Math.max(S.g, 1) * reach; }
+    return s;
+  }
+
+  function reset() {
+    sim = make(); ghost = make(GHOST_OFFSET); sim.E0 = energy(sim);
+    trail = []; gtrail = []; playing = false; ui();
+  }
+  function stepSims(dt) {
+    const steps = Math.max(1, Math.round(dt / H_STEP));
+    for (let i = 0; i < steps; i++) { rk4(sim, H_STEP); if (S.ghost) rk4(ghost, H_STEP); }
+    const p = positions(sim); trail.push(p[p.length - 1]); if (trail.length > TRAIL_MAX) trail.shift();
+    if (S.ghost) { const q = positions(ghost); gtrail.push(q[q.length - 1]); if (gtrail.length > TRAIL_MAX) gtrail.shift(); }
+  }
+  function frame(realDt) {
+    if (playing) { stepSims(Math.min(realDt, 1 / 20) * S.speed); ui(); }
+    draw();
+  }
+
+  // --- drawing ---
+  let scale = 1, px = 0, py = 0;
+  function layout() {
+    const reach = S.links.slice(0, S.n).reduce((s, l) => s + l.L, 0);
+    scale = Math.min(1.6, (Math.min(W, H) / 2 - 30) / reach);
+    px = W / 2; py = H / 2;
+  }
+  const toScreen = ([x, y]) => [px + x * scale, py + y * scale];
+  const bobR = m => 6 + 4 * Math.sqrt(m);
+  function drawTrail(tr, color) {
+    if (tr.length < 2) return;
+    ctx.lineWidth = 1.5;
+    for (let i = 1; i < tr.length; i++) {
+      const [x1, y1] = toScreen(tr[i - 1]), [x2, y2] = toScreen(tr[i]);
+      ctx.strokeStyle = color.replace('A', (0.05 + 0.6 * i / tr.length).toFixed(3));
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+  }
+  function drawPendulum(s, alpha) {
+    const pts = positions(s).map(toScreen);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#3d3d42'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(px, py); for (const [x, y] of pts) ctx.lineTo(x, y); ctx.stroke();
+    pts.forEach(([x, y], i) => {
+      ctx.fillStyle = COLORS[i]; ctx.beginPath(); ctx.arc(x, y, bobR(S.links[i].m), 0, Math.PI * 2); ctx.fill();
+      if (drag && drag.i === i) { ctx.lineWidth = 3; ctx.strokeStyle = '#1d1d1f'; ctx.stroke(); }
+    });
+    ctx.globalAlpha = 1;
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, H); layout();
+    // reach circle and pivot mount
+    const reach = S.links.slice(0, S.n).reduce((s, l) => s + l.L, 0) * scale;
+    ctx.strokeStyle = 'rgba(0,0,0,0.06)'; ctx.setLineDash([4, 6]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(px, py, reach, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    if (S.trail) {
+      const h = COLORS[S.n - 1], rgb = [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16)).join(',');
+      if (S.ghost) drawTrail(gtrail, 'rgba(110,110,115,A)');
+      drawTrail(trail, `rgba(${rgb},A)`);
+    }
+    if (S.ghost) drawPendulum(ghost, 0.35);
+    drawPendulum(sim, 1);
+    ctx.fillStyle = '#ece9e2'; ctx.fillRect(px - 26, py - 6, 52, 6);
+    ctx.fillStyle = '#1d1d1f'; ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
+    // setup affordance: show starting angles
+    if (isSetup()) {
+      ctx.font = '11px system-ui'; ctx.fillStyle = '#6b6b70'; ctx.textAlign = 'left';
+      positions(sim).map(toScreen).forEach(([x, y], i) => ctx.fillText(`${S.links[i].a.toFixed(0)}°`, x + bobR(S.links[i].m) + 6, y + 4));
+    }
+  }
+
+  // --- interaction: drag a bob to set its starting angle (relative to straight down) ---
+  function canvasPos(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  cv.addEventListener('pointerdown', e => {
+    if (playing) return;
+    if (!isSetup()) reset();
+    const [x, y] = canvasPos(e), pts = positions(sim).map(toScreen);
+    for (let i = pts.length - 1; i >= 0; i--) {
+      if (Math.hypot(x - pts[i][0], y - pts[i][1]) < bobR(S.links[i].m) + 8) { drag = { i }; cv.setPointerCapture(e.pointerId); return; }
+    }
+  });
+  cv.addEventListener('pointermove', e => {
+    const [x, y] = canvasPos(e);
+    if (!drag) {
+      const near = isSetup() && positions(sim).map(toScreen).some(([bx, by], i) => Math.hypot(x - bx, y - by) < bobR(S.links[i].m) + 8);
+      cv.style.cursor = near ? 'grab' : 'default'; return;
+    }
+    const pts = positions(sim).map(toScreen), [jx, jy] = drag.i ? pts[drag.i - 1] : [px, py];
+    S.links[drag.i].a = Math.round(Math.atan2(x - jx, y - jy) * 180 / Math.PI);
+    reset(); syncLinkInputs();
+  });
+  cv.addEventListener('pointerup', () => { drag = null; });
+
+  // --- controls ---
+  function renderLinks() {
+    const el = $('plinkPanel');
+    el.innerHTML = S.links.slice(0, S.n).map((l, i) => `
+      <div class="linkhead"><span class="swatch" style="background:${COLORS[i]}"></span>Link ${i + 1}</div>
+      <div class="row"><label>Length (px)</label><input type="number" data-i="${i}" data-k="L" step="5" value="${l.L}"><input type="range" data-i="${i}" data-k="L" min="40" max="250" step="5" value="${l.L}"></div>
+      <div class="row"><label>Mass</label><input type="number" data-i="${i}" data-k="m" step="0.1" value="${l.m}"><input type="range" data-i="${i}" data-k="m" min="0.1" max="10" step="0.1" value="${l.m}"></div>
+      <div class="row"><label>Starting angle (°)</label><input type="number" data-i="${i}" data-k="a" step="1" value="${l.a}"><input type="range" data-i="${i}" data-k="a" min="-180" max="180" step="1" value="${l.a}"></div>`).join('');
+    el.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => {
+      const l = S.links[+inp.dataset.i], k = inp.dataset.k;
+      l[k] = k === 'm' ? Math.max(0.1, +inp.value) : k === 'L' ? Math.max(10, +inp.value) : +inp.value;
+      reset(); syncLinkInputs(inp);
+    }));
+  }
+  function syncLinkInputs(except) {
+    $('plinkPanel').querySelectorAll('input').forEach(inp => { if (inp !== except) inp.value = S.links[+inp.dataset.i][inp.dataset.k]; });
+  }
+  const bind = (id, key) => {
+    const r = $(id), n = $(id + '_n'); r.value = n.value = S[key];
+    r.addEventListener('input', () => { S[key] = +r.value; n.value = r.value; });
+    n.addEventListener('change', () => { S[key] = +n.value; r.value = n.value; });
+  };
+  bind('pg', 'g'); bind('pdamp', 'damp'); bind('pspeed', 'speed');
+  $('ptrail').addEventListener('change', e => { S.trail = e.target.checked; });
+  $('pghost').addEventListener('change', e => {
+    S.ghost = e.target.checked;
+    ghost = make(GHOST_OFFSET); ghost.th = sim.th.slice(); ghost.w = sim.w.slice(); ghost.t = sim.t;
+    ghost.th[S.n - 1] += GHOST_OFFSET; gtrail = []; ui();
+  });
+  document.querySelectorAll('#plinks button').forEach(b => b.onclick = () => {
+    S.n = +b.dataset.n;
+    document.querySelectorAll('#plinks button').forEach(x => x.classList.toggle('on', x === b));
+    renderLinks(); reset();
+  });
+  document.querySelectorAll('#ppresets button').forEach(b => b.onclick = () => {
+    PRESETS[b.dataset.p].forEach((a, i) => S.links[i].a = a);
+    syncLinkInputs(); reset();
+  });
+  $('pplay').onclick = () => toggle();
+  $('preset').onclick = () => reset();
+  function toggle() { playing = !playing; ui(); }
+
+  function ui() {
+    $('pplay').textContent = playing ? '❚❚ Pause' : (isSetup() ? '▶ Play' : '▶ Resume');
+    $('ptime').textContent = `t = ${sim.t.toFixed(2)} s`;
+    const drift = (energy(sim) - sim.E0) / energyScale() * 100;
+    const ad = Math.abs(drift);
+    $('pdrift').textContent = ad < 1e-4 ? '< 0.0001%' : (drift > 0 ? '+' : '−') + ad.toFixed(ad < 1 ? 4 : 1) + '%';
+    $('pdriftLbl').textContent = S.damp > 0 ? 'Energy change' : 'Energy drift';
+    $('pgapStat').style.display = S.ghost ? '' : 'none';
+    if (S.ghost) {
+      const a = positions(sim), b = positions(ghost), [x1, y1] = a[a.length - 1], [x2, y2] = b[b.length - 1];
+      $('pgap').textContent = Math.hypot(x1 - x2, y1 - y2).toFixed(Math.hypot(x1 - x2, y1 - y2) < 1 ? 3 : 0) + ' px';
+    }
+    $('phint').style.display = isSetup() ? '' : 'none';
+    $('pmodeLabel').innerHTML = isSetup() ? '<b>Setup</b> — drag the bobs or use the sliders' : playing ? '<b>Running</b>' : '<b>Paused</b> — Reset to change the start';
+  }
+  function resizeAll() {
+    if (MODE !== 'pend') return;
+    const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    cv.width = r.width * dpr; cv.height = r.height * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    W = r.width; H = r.height;
+  }
+
+  renderLinks(); reset();
+  return { frame, toggle, reset, resizeAll, show() { resizeAll(); ui(); }, S,
+           get sim() { return sim; }, get ghost() { return ghost; }, stepSims, energy, energyScale, positions };
+})();
+
+let MODE = 'balls';
+const HASH = { blocks: '#blocks', pend: '#pendulums' };
+function setMode(m) {
+  MODE = m;
+  document.body.dataset.mode = m;
+  document.querySelectorAll('#modeSwitch button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  try { history.replaceState(null, '', HASH[m] || location.pathname + location.search); } catch (e) {}
+  if (m !== 'balls') { running = false; updateUI(); }
+  if (m === 'blocks') blk.show(); else if (m === 'pend') pend.show(); else resize();
+}
+const modeFromHash = () => Object.keys(HASH).find(k => HASH[k] === location.hash) || 'balls';
+document.querySelectorAll('#modeSwitch button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+addEventListener('hashchange', () => setMode(modeFromHash()));
+
+addEventListener('resize', () => { if (MODE === 'blocks') blk.resizeAll(); else if (MODE === 'pend') pend.resizeAll(); else resize(); });
+resize(); loadPreset('break'); renderBallPanel();
+if (location.hash) setMode(modeFromHash());
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
